@@ -66,6 +66,42 @@ DEFAULT_SUITE = [
 ]
 
 
+# Typical LLM calls per question on the common path (retries, extra tool calls or a
+# CRAG web fallback add more). Used only to estimate how long a run will take;
+# the report shows the measured numbers. One-time index/graph builds are excluded.
+TYPICAL_LLM_CALLS: dict[str, int] = {
+    "01:basic": 1,
+    "02:multi-query": 2,
+    "02:rag-fusion": 2,
+    "02:hyde": 2,
+    "02:step-back": 2,
+    "03:routing": 2,  # route + answer
+    "04:recursive": 1,
+    "04:token": 1,
+    "04:semantic": 1,
+    "04:multi-rep": 1,
+    "05:rerank": 1,
+    "05:hybrid": 1,
+    "06:self-reflection": 4,  # grade docs, generate, hallucination check, answer check
+    "07:agent": 3,  # tool call, (maybe a second), final answer
+    "08:crag": 10,  # 4 doc grades, 4 strip selections, query rewrite, answer
+    "08:crag-avg-rule": 10,
+    "09:graph": 1,
+}
+JUDGE_CALLS_PER_QUESTION = 2  # correctness + faithfulness
+
+
+def estimate_run(
+    pipelines: list[str], n_questions: int, rpm: float, judge: bool = True
+) -> tuple[int, float]:
+    """(expected LLM calls, minutes at `rpm`) for a benchmark run. A rough lower bound."""
+    per_question = sum(TYPICAL_LLM_CALLS.get(p, 1) for p in pipelines)
+    if judge:
+        per_question += JUDGE_CALLS_PER_QUESTION * len(pipelines)
+    calls = per_question * n_questions
+    return calls, calls / rpm if rpm else 0.0
+
+
 def get_pipeline(name: str) -> Callable[[str], RAGResult]:
     if name not in PIPELINES:
         raise KeyError(f"Unknown pipeline {name!r}. Choose from: {', '.join(PIPELINES)}")

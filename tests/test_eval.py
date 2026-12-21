@@ -9,7 +9,14 @@ from ragkit.eval.cli import missing_evidence
 from ragkit.eval.datasets import DEFAULT_DATASET, EvalExample, load_jsonl
 from ragkit.eval.judge import Judge
 from ragkit.eval.runner import load_rows, run_eval, score
-from ragkit.pipeline import RAGResult, run_pipeline
+from ragkit.pipeline import (
+    DEFAULT_SUITE,
+    PIPELINES,
+    TYPICAL_LLM_CALLS,
+    RAGResult,
+    estimate_run,
+    run_pipeline,
+)
 from ragkit.tracking import track_usage
 
 from .conftest import StructuredFakeLLM
@@ -24,6 +31,24 @@ def test_bundled_dataset_is_valid_and_balanced():
     for e in examples:
         if e.category in ("single_hop", "multi_hop"):
             assert e.gold_evidence, f"{e.id} needs gold evidence"
+
+
+def test_multi_hop_has_enough_questions_for_a_signal():
+    examples = load_jsonl(DEFAULT_DATASET)
+    assert sum(e.category == "multi_hop" for e in examples) >= 15
+
+
+def test_every_pipeline_has_a_call_estimate():
+    assert set(TYPICAL_LLM_CALLS) == set(PIPELINES)
+
+
+def test_estimate_run():
+    calls, minutes = estimate_run(["01:basic", "08:crag"], n_questions=10, rpm=30)
+    assert calls == (1 + 10 + 2 * 2) * 10
+    assert minutes == pytest.approx(calls / 30)
+    assert (
+        estimate_run(DEFAULT_SUITE, 1, 25, judge=False)[0] < estimate_run(DEFAULT_SUITE, 1, 25)[0]
+    )
 
 
 def test_missing_evidence_reports_absent_phrases():

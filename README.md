@@ -33,8 +33,10 @@ cd rag-basic-to-agentic
 pip install -e ".[dev,eval]"
 cp .env.example .env  # add GROQ_API_KEY and HUGGINGFACEHUB_API_TOKEN
 ragkit 01 --question "What is task decomposition?"
-ragkit eval --limit 5   # quick benchmark smoke run
+ragkit eval --limit 5   # quick benchmark smoke run (~10 min)
 ```
+
+Every script prints its answer on stdout and, on stderr, the retrieved sources and an `[usage]` line with LLM calls, tokens and wall-clock time.
 
 ## The Journey
 
@@ -110,12 +112,12 @@ ragkit eval-label --run results/<run_id> --n 30    # hand-label answers to valid
 ragkit eval-report --run results/<run_id>          # regenerate summary.md + plot
 ```
 
-**Dataset** (`data/eval/agent_blog_qa.jsonl`, 40 questions):
+**Dataset** (`data/eval/agent_blog_qa.jsonl`, 52 questions):
 
 | Category | n | What it tests |
 |---|---|---|
 | `single_hop` | 23 | one passage of the corpus answers it |
-| `multi_hop` | 5 | needs several passages or a comparison |
+| `multi_hop` | 17 | needs several passages or a comparison |
 | `out_of_corpus` | 6 | needs the web or arXiv; tests routing and tool use |
 | `unanswerable` | 6 | the right behaviour is to say "I don't know" |
 
@@ -129,11 +131,22 @@ Each question has a reference answer, gold-evidence phrases, and the tool(s) an 
 - **Tool choice** (03, 07): did the router or agent pick an expected source? For 07 the report also shows how often it hit the step limit.
 - **Cost**: LLM calls, tokens and latency per question, counted automatically by a callback handler (`ragkit/tracking.py`).
 
-**Statistics:** every number is reported with a 95% bootstrap confidence interval. Each pipeline is compared with `01:basic` using a paired bootstrap over the same questions, which gives a CI and a p-value. With 40 questions, differences under about 15 points are usually not significant, and the report shows that instead of hiding it.
+**Statistics:** every number is reported with a 95% bootstrap confidence interval. Each pipeline is compared with `01:basic` using a paired bootstrap over the same questions, which gives a CI and a p-value. With about 50 questions, differences under about 15 points are usually not significant, and the report shows that instead of hiding it. Per-category results (e.g. the 17 multi-hop questions) have wider intervals still.
 
 **Judge reliability:** LLM judges can be biased (for example, lenient toward their own model's answers). `ragkit eval-label` shows you a random sample of answers with the judge's verdict hidden. The report then gives raw agreement and **Cohen's κ** between you and the judge. Set `RAGKIT_JUDGE_MODEL` to judge with a different model than the pipelines.
 
 **Practicalities:** a shared rate limiter keeps a run under the free-tier limit (`--rpm`, default 25/min). Judge verdicts are cached on disk, and an interrupted run resumes where it stopped (`--run-id`).
+
+**How long a run takes:** the rate limit sets the pace, and `ragkit eval` prints an estimate before it starts. `ragkit eval --dry-run` prints only the estimate. At the default 25 requests/min:
+
+| Run | LLM calls (≈) | Time (≈) |
+|---|---|---|
+| `ragkit eval --limit 5` (default suite) | 235 | 10 min |
+| `ragkit eval --pipelines 01:basic 07:agent 08:crag --no-judge` | 730 | 30 min |
+| `ragkit eval` (default suite, 10 pipelines, with judge) | 2,440 | 1 h 40 min |
+| `ragkit eval --pipelines all` (17 pipelines) | 4,110 | 2 h 45 min |
+
+These are lower bounds: retries, CRAG's web fallback and one-time index or graph builds (script 09 extracts entities from every chunk once) add more, while cached judge verdicts make re-runs cheaper. Groq's free tier also limits **tokens per day**, which a full run can exceed. Check your limits in the Groq console. If a run stops, re-run with the same `--run-id` the next day and it resumes where it stopped. You can also set `GROQ_MODEL=llama-3.1-8b-instant`, which has higher limits.
 
 ### Results
 

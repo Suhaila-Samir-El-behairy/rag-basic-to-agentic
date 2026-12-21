@@ -11,7 +11,7 @@ from ragkit import config
 from ragkit.eval import report
 from ragkit.eval.datasets import CATEGORIES, DEFAULT_DATASET, load_jsonl
 from ragkit.eval.runner import load_rows, run_eval
-from ragkit.pipeline import DEFAULT_SUITE, PIPELINES
+from ragkit.pipeline import DEFAULT_SUITE, PIPELINES, estimate_run
 
 JUDGE_CACHE = "judge_cache.jsonl"
 
@@ -44,6 +44,9 @@ def cmd_eval(argv: list[str]) -> int:
         "--rpm", type=float, default=25, help="LLM requests/minute cap (Groq free tier: 30)"
     )
     parser.add_argument("--no-judge", action="store_true", help="Skip LLM-judged metrics")
+    parser.add_argument(
+        "--dry-run", action="store_true", help="Print the expected LLM calls and runtime, then exit"
+    )
     args = parser.parse_args(argv)
 
     from ragkit.eval.judge import Judge
@@ -55,11 +58,20 @@ def cmd_eval(argv: list[str]) -> int:
     if args.limit:
         examples = examples[: args.limit]
 
+    pipelines = _resolve_pipelines(args.pipelines)
+    calls, minutes = estimate_run(pipelines, len(examples), args.rpm, judge=not args.no_judge)
+    print(
+        f"[eval] {len(pipelines)} pipelines x {len(examples)} questions: "
+        f"≈{calls} LLM calls, ≈{minutes:.0f} min at {args.rpm:g} requests/min "
+        "(lower bound: retries, one-time index builds and cache hits not counted)"
+    )
+    if args.dry_run:
+        return 0
+
     set_rate_limit(args.rpm)
     run_dir = config.RESULTS_DIR / (args.run_id or datetime.now().strftime("%Y%m%d-%H%M%S"))
     judge = None if args.no_judge else Judge(cache_path=config.RESULTS_DIR / JUDGE_CACHE)
-    pipelines = _resolve_pipelines(args.pipelines)
-    print(f"[eval] {len(pipelines)} pipelines x {len(examples)} questions → {run_dir}")
+    print(f"[eval] Writing to {run_dir}")
 
     rows = run_eval(pipelines, examples, run_dir, judge)
     out = report.write_report(run_dir, rows)

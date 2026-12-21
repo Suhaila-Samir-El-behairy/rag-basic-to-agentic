@@ -44,9 +44,20 @@ def main():
         _usage()
         sys.exit(1)
 
+    import time
+
+    from ragkit.tracking import track_usage
+
     module = importlib.import_module(SCRIPTS[command])
     sys.argv = [sys.argv[0]] + sys.argv[2:]
-    module.main()
+    start = time.perf_counter()
+    with track_usage() as usage:
+        module.main()
+    print(
+        f"[usage] {usage.llm_calls} LLM calls · {usage.total_tokens:,} tokens · "
+        f"{time.perf_counter() - start:.1f}s",
+        file=sys.stderr,
+    )
 
 
 if __name__ == "__main__":
